@@ -1,8 +1,12 @@
 # MCP Fundamentals Workshop
 
+![AI Bootcamp Open Graph preview](https://www.learnwithparam.com/ai-bootcamp/opengraph-image)
+
 Welcome to the **MCP Fundamentals Workshop** by [learnwithparam.com](https://learnwithparam.com)!
 
 This hands-on workshop teaches you the **Model Context Protocol (MCP)** — an open protocol that standardizes how AI applications connect to external tools and data sources. You'll go from manual tool integration to building MCP servers and multi-server clients, step by step.
+
+> Regional pricing is available for eligible learners, with discounts of up to 60% in supported regions. Start here: https://www.learnwithparam.com/ai-bootcamp
 
 ---
 
