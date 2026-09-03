@@ -1,6 +1,6 @@
 # MCP Fundamentals Workshop
 
-Welcome to the **MCP Fundamentals Workshop** by [learnwithparam.com](https://learnwithparam.com)!
+Workshop on the Model Context Protocol.
 
 **This is teaching material, not a product.** The bar is that a learner can clone it and run it.
 Optimise for a working first command and a clear error when something is missing, not for architecture.
