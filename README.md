@@ -1,3 +1,7 @@
+> **Archived.** This workshop moved to [learnwithparam/mcp-workshop](https://github.com/learnwithparam/mcp-workshop).
+>
+> This repo stays here for reference and gets no more updates.
+
 # MCP Fundamentals Workshop
 
 ![AI Bootcamp Open Graph preview](https://www.learnwithparam.com/ai-bootcamp/opengraph-image)
