@@ -1,20 +1,16 @@
 {
   "mcpServers": {
+    "wikipedia": {
+      "type": "http",
+      "url": "http://localhost:8000/mcp"
+    },
+    "arxiv": {
+      "command": "uv",
+      "args": ["run", "python", "servers/arxiv-server.py"]
+    },
     "filesystem": {
       "command": "npx",
-      "args": [
-        "-y",
-        "@modelcontextprotocol/server-filesystem",
-        "."
-      ]
-    },
-    "Wikipedia MCP": {
-      "command": "uv",
-      "args": [
-        "run",
-        "python",
-        "servers/wikipedia-server-full-stdio.py"
-      ]
+      "args": ["-y", "@modelcontextprotocol/server-filesystem@2.3.0", "."]
     }
   }
 }

@@ -1,23 +1,23 @@
-# MCP Architecture
+# How MCP is built
 
-Now that you know *why* MCP exists, let's look at *how* it works. MCP uses a client-server architecture with three key roles and three core capabilities.
+You know *why* MCP exists. Now see *how* it works. MCP has three roles and three kinds of things a server can offer.
 
 ---
 
-## The Three Roles
+## The three roles
 
 ### Host
-The application your user interacts with. This is the AI app itself — Claude Desktop, an IDE like Cursor, or the custom DevTools Assistant we're building in this workshop. The host contains one or more MCP clients.
+The host is the app your user works in. It could be Claude Code, Claude Desktop, an editor, or the DevTools assistant you build here. A host holds one or more MCP clients.
 
-### MCP Client
-Lives inside the host. Each client maintains a 1:1 connection with one MCP server. If your host talks to 3 servers, it has 3 clients internally. The client handles the protocol: connecting, discovering capabilities, and routing tool calls.
+### Client
+A client lives inside the host. Each client keeps one connection to one server. If your host talks to three servers, it holds three clients. The client speaks the protocol. It connects, asks what the server offers, and passes tool calls along.
 
-### MCP Server
-A lightweight program that exposes specific capabilities. Each server wraps one data source or service — Wikipedia, arXiv, your internal docs, etc. Servers are where the actual work happens: searching, fetching, transforming data.
+### Server
+A server is a small program that offers some abilities. Each server wraps one data source or service, such as Wikipedia or arXiv. The server does the real work: it searches, fetches and shapes the data.
 
 ```mermaid
 graph LR
-    subgraph Host ["Host (Your AI App)"]
+    subgraph Host ["Host (your AI app)"]
         C1[MCP Client 1]
         C2[MCP Client 2]
         C3[MCP Client 3]
@@ -27,103 +27,101 @@ graph LR
     S2[Wikipedia<br/>MCP Server]
     S3[Filesystem<br/>MCP Server]
 
-    C1 -- "MCP Protocol" --> S1
-    C2 -- "MCP Protocol" --> S2
-    C3 -- "MCP Protocol" --> S3
+    C1 -- "MCP" --> S1
+    C2 -- "MCP" --> S2
+    C3 -- "MCP" --> S3
 ```
 
-Notice the 1:1 pattern: each client talks to exactly one server. The host orchestrates everything and decides which server to route requests to.
+See the pattern: one client for each server. The host runs the show and decides where each request goes.
 
 ---
 
-## The Three Capabilities
+## The three things a server offers
 
-Every MCP server can expose three types of capabilities. Think of them as different ways your server can help the AI:
-
-### 1. Tools (Model-controlled)
-Functions the LLM can call to *do things*. The LLM decides when and how to use them based on the user's query.
+### 1. Tools (the model picks them)
+Tools are functions the model can call to *do* things. The model decides when to use one, based on what the user asked.
 
 Examples:
-- `search_papers(topic, max_results)` — search arXiv
-- `get_article_content(title)` — fetch a Wikipedia article
-- `send_message(channel, text)` — post to Slack
-- `create_issue(title, body)` — create a JIRA ticket
+- `search_papers(topic, max_results)` searches arXiv
+- `get_article_content(article_title)` fetches a Wikipedia article
+- `send_message(channel, text)` posts to Slack
+- `create_issue(title, body)` opens a ticket
 
-Tools are the most common capability and what we'll focus on first (steps 04-08).
+Tools are the most common kind. Steps 04 to 08 are about tools.
 
-### 2. Resources (Application-controlled)
-Read-only data the server exposes, similar to GET endpoints in REST. The application (not the LLM) decides when to read them. Resources provide context without side effects.
-
-Examples:
-- `wiki://topics` — list of all cached Wikipedia topics
-- `wiki://python` — articles about Python
-- `file:///logs/app.log` — application log file
-- `db://users/schema` — database schema
-
-Resources are great for providing background context to the LLM before it makes decisions.
-
-### 3. Prompts (User-controlled)
-Pre-defined templates for common AI interactions. The user selects which prompt to use. Think of them as "recipes" the server provides.
+### 2. Resources (the app picks them)
+Resources are data you can read but not change, like a GET call in a web API. The app decides when to read them, not the model. A resource gives context and changes nothing.
 
 Examples:
-- "Summarize this Wikipedia topic for a beginner"
+- `wiki://topics` lists the topics you searched before
+- `wiki://python` shows the saved articles about Python
+- `file:///logs/app.log` is a log file
+- `db://users/schema` is a table layout
+
+Resources are good for giving the model background before it acts.
+
+### 3. Prompts (the user picks them)
+Prompts are ready-made templates for common jobs. The user chooses which one to run. Think of them as recipes the server hands out.
+
+Examples:
+- "Explain this Wikipedia topic to a beginner"
 - "Compare two research papers"
-- "Generate quiz questions from an article"
+- "Make quiz questions from an article"
 
-Prompts give server authors a way to share expert-crafted workflows.
+Prompts let a server author share a workflow that works well.
 
-### When to Use What?
+### Which one to use
 
-| Capability | Controlled by | Side effects? | Use case |
+| Kind | Who picks it | Changes anything? | Use it for |
 |-----------|--------------|--------------|----------|
-| **Tools** | LLM | Yes (search, write, send) | Actions the AI decides to take |
-| **Resources** | Application | No (read-only) | Context and background data |
-| **Prompts** | User | No (templates) | Pre-built workflows and recipes |
+| **Tools** | The model | Yes (search, write, send) | Actions the model decides to take |
+| **Resources** | The app | No, read only | Context and background data |
+| **Prompts** | The user | No, templates | Ready-made workflows |
 
-We'll build all three in this workshop. Steps 04-08 focus on Tools. Step 09 covers Resources and Prompts.
+You build all three. Steps 04 to 08 cover tools. Step 09 covers resources and prompts.
 
 ---
 
-## How Messages Flow
+## How a request moves
 
-When a user asks "Find me papers about transformers," here's what happens:
+A user asks, "Find me papers about transformers." Here is what happens:
 
 ```mermaid
 sequenceDiagram
     participant User
-    participant Host as Host (AI App)
+    participant Host as Host (AI app)
     participant Client as MCP Client
     participant Server as MCP Server
 
-    Note over Host,Server: 1. Connection (happens once at startup)
-    Client->>Server: Initialize connection
-    Server->>Client: Here are my capabilities (tools, resources, prompts)
+    Note over Host,Server: 1. Connect (once, at the start)
+    Client->>Server: Hello
+    Server->>Client: Here are my tools, resources and prompts
 
-    Note over User,Server: 2. Query processing
+    Note over User,Server: 2. The question
     User->>Host: "Find me papers about transformers"
-    Host->>Host: LLM decides to call search_papers tool
+    Host->>Host: The model picks the search_papers tool
 
-    Note over Host,Server: 3. Tool execution
+    Note over Host,Server: 3. The tool runs
     Host->>Client: Call search_papers(topic="transformers")
     Client->>Server: JSON-RPC request
-    Server->>Server: Execute search_papers()
-    Server->>Client: JSON-RPC response (paper IDs)
-    Client->>Host: Tool results
+    Server->>Server: Run search_papers()
+    Server->>Client: JSON-RPC reply (paper ids)
+    Client->>Host: Tool result
 
-    Note over User,Server: 4. Response
-    Host->>Host: LLM formats results into natural language
+    Note over User,Server: 4. The answer
+    Host->>Host: The model writes the answer
     Host->>User: "I found 5 papers about transformers..."
 ```
 
-The key insight: the LLM never talks directly to the MCP server. The host acts as the orchestrator — it gets the tool list from MCP, passes them to the LLM, and routes the LLM's tool calls back through MCP.
+The key idea: the model never talks to the server. The host sits in the middle. It gets the tool list from MCP and gives it to the model. Then it sends each tool call from the model back through MCP.
 
 ---
 
-## Under the Hood: JSON-RPC
+## Under the hood: JSON-RPC
 
-MCP uses JSON-RPC 2.0 for all communication. You won't write this by hand (the SDK handles it), but understanding the format helps with debugging:
+MCP sends every message as **JSON-RPC 2.0**, a small standard for calling a function over a wire. You will not write it by hand, because the SDK does that. But knowing the shape helps when you debug.
 
-**Request** (client asks server to call a tool):
+**Request** (the client asks the server to run a tool):
 ```json
 {
   "jsonrpc": "2.0",
@@ -139,7 +137,7 @@ MCP uses JSON-RPC 2.0 for all communication. You won't write this by hand (the S
 }
 ```
 
-**Response** (server returns the result):
+**Reply** (the server sends the result back):
 ```json
 {
   "jsonrpc": "2.0",
@@ -148,7 +146,7 @@ MCP uses JSON-RPC 2.0 for all communication. You won't write this by hand (the S
     "content": [
       {
         "type": "text",
-        "text": "[\"2401.12345\", \"2401.67890\"]"
+        "text": "2401.12345"
       }
     ]
   }
@@ -157,6 +155,6 @@ MCP uses JSON-RPC 2.0 for all communication. You won't write this by hand (the S
 
 ---
 
-## Next: Transport Protocols
+## Next: transports
 
-Now you know *what* gets sent (JSON-RPC messages between hosts, clients, and servers). Next we'll look at *how* those messages travel — the three transport protocols MCP supports.
+Now you know *what* gets sent: JSON-RPC messages between clients and servers. Next you see *how* those messages travel, in [03-transport-protocols.md](03-transport-protocols.md).

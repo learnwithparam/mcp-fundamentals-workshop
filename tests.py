@@ -1,535 +1,293 @@
-#!/usr/bin/env python3
-"""
-tests.py — Automated tests for the MCP Fundamentals Workshop.
-
-Verifies:
-  1. Project structure (all files exist and are non-empty)
-  2. Python syntax (ast.parse all files)
-  3. Functional E2E tests (real MCP servers over stdio, no API key needed)
-  4. Config validation (server_config.json matches actual files)
-  5. Step 07 subprocess test (runs the CLI demo end-to-end)
-  6. Direct tool function tests (Wikipedia/arXiv APIs without LLM)
+"""Offline tests. No model key and no network: Wikipedia, arXiv and the model are all fakes.
 
 Run: make test
-  or: uv run python tests.py
 """
 
-import ast
 import asyncio
+import datetime
+import importlib.util
 import json
-import subprocess
+import os
+import py_compile
+import shutil
 import sys
+import tempfile
+import traceback
 from pathlib import Path
 
-WORKSHOP_DIR = Path(__file__).parent
-PASS = "\033[32m\u2713\033[0m"
-FAIL = "\033[31m\u2717\033[0m"
+import arxiv
+import mcp
+from mcp.server.mcpserver import MCPServer
+from streamlit.testing.v1 import AppTest
 
-results = {"passed": 0, "failed": 0, "errors": []}
+import llm
+from servers import wikipedia_api
 
+ROOT = Path(__file__).resolve().parent
+REAL_CLIENT = mcp.Client
+REAL_ASK, REAL_SEARCH, REAL_PAGE = wikipedia_api._ask, wikipedia_api.search, wikipedia_api.page
+sys.modules["wikipedia_api"] = wikipedia_api
 
-def check(description: str, condition: bool, detail: str = ""):
-    """Record a test result."""
-    if condition:
-        results["passed"] += 1
-        print(f"  {PASS} {description}")
-    else:
-        results["failed"] += 1
-        msg = f"{description}: {detail}" if detail else description
-        results["errors"].append(msg)
-        print(f"  {FAIL} {description}" + (f" — {detail}" if detail else ""))
-
-
-# ============================================================================
-# Structural Tests
-# ============================================================================
-
-def test_project_structure():
-    """All required files exist and are non-empty."""
-    print("\n\U0001f4c1 Project Structure")
-
-    required_files = [
-        # Theory docs
-        "01-why-mcp.md",
-        "02-mcp-architecture.md",
-        "03-transport-protocols.md",
-        "09-resources-and-prompts.md",
-        # Step files
-        "04-tool-use-arxiv.py",
-        "05-tool-use-wikipedia.py",
-        "06-build-mcp-server.py",
-        "07-mcp-client-basics.py",
-        "08-mcp-client-single.py",
-        "10-mcp-client-multi.py",
-        # Servers
-        "servers/arxiv-server.py",
-        "servers/wikipedia-server-stdio.py",
-        "servers/wikipedia-server-sse.py",
-        "servers/wikipedia-server-full-stdio.py",
-        "servers/wikipedia-server-full-sse.py",
-        "servers/wikipedia-server-full-http.py",
-        # Config & meta
-        "server_config.json",
-        "Makefile",
-        "pyproject.toml",
-        "README.md",
-        ".env.example",
-    ]
-
-    for filepath in required_files:
-        fpath = WORKSHOP_DIR / filepath
-        exists = fpath.is_file()
-        check(f"{filepath} exists", exists, "file missing")
-        if exists:
-            size = fpath.stat().st_size
-            check(f"{filepath} is non-empty ({size}B)", size > 0, "file is empty")
+PAGES = {
+    "Model Context Protocol": "The Model Context Protocol is an open standard.\n\n\n== History ==\nIt began in 2024.",
+    "JSON-RPC": "JSON-RPC is a remote procedure call protocol.",
+}
 
 
-def test_python_syntax():
-    """All Python files parse without syntax errors."""
-    print("\n\U0001f40d Python Syntax")
+def fake_search(topic: str, limit: int = 5) -> list[str]:
+    return list(PAGES)[:limit]
 
-    py_files = [
-        "04-tool-use-arxiv.py",
-        "05-tool-use-wikipedia.py",
-        "06-build-mcp-server.py",
-        "07-mcp-client-basics.py",
-        "08-mcp-client-single.py",
-        "10-mcp-client-multi.py",
-        "servers/arxiv-server.py",
-        "servers/wikipedia-server-stdio.py",
-        "servers/wikipedia-server-sse.py",
-        "servers/wikipedia-server-full-stdio.py",
-        "servers/wikipedia-server-full-sse.py",
-        "servers/wikipedia-server-full-http.py",
-    ]
 
-    for py_file in py_files:
-        path = WORKSHOP_DIR / py_file
-        if not path.is_file():
-            check(f"{py_file} syntax", False, "file not found")
-            continue
+def fake_page(title: str) -> dict | None:
+    if title not in PAGES:
+        return None
+    text = PAGES[title]
+    return {"title": title, "url": f"https://en.wikipedia.org/wiki/{title}", "summary": text.split("\n==")[0].strip(), "text": text}
+
+
+def fake_papers(self, search, offset=0):
+    yield arxiv.Result(
+        entry_id="http://arxiv.org/abs/2501.00001v1",
+        title="A study of the Model Context Protocol",
+        authors=[arxiv.Result.Author("Ada Lovelace")],
+        summary="We look at MCP.",
+        published=datetime.datetime(2025, 1, 1),
+        links=[arxiv.Result.Link("http://arxiv.org/pdf/2501.00001v1", title="pdf")],
+    )
+
+
+class ScriptedModel:
+    """Stands in for llm.chat. Each turn is a list of (tool, args) to call, or the final text."""
+
+    def __init__(self, *turns):
+        self.turns = list(turns)
+        self.requests = []
+
+    def __call__(self, prompt=None, *, messages=None, tools=None, **settings):
+        self.requests.append({"messages": list(messages), "tools": tools})
+        turn = self.turns.pop(0) if self.turns else self.turns_after_script()
+        if isinstance(turn, str):
+            return llm.Reply(turn, [], {"role": "assistant", "content": turn})
+        calls = [llm.ToolCall(f"call_{n}", name, args) for n, (name, args) in enumerate(turn)]
+        message = {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {"id": c.id, "type": "function", "function": {"name": c.name, "arguments": json.dumps(c.args)}}
+                for c in calls
+            ],
+        }
+        return llm.Reply("", calls, message)
+
+    def turns_after_script(self):
+        raise AssertionError("The step asked the model more often than the test expected.")
+
+
+def load(path: str):
+    spec = importlib.util.spec_from_file_location(Path(path).stem.replace("-", "_"), ROOT / path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def tool_results(model: ScriptedModel) -> list[str]:
+    return [m["content"] for m in model.requests[-1]["messages"] if m.get("role") == "tool"]
+
+
+def run_page(page: str, *steps) -> AppTest:
+    app = AppTest.from_file(str(ROOT / page), default_timeout=60)
+    app.run()
+    for action, value in steps:
+        if action == "click":
+            next(b for b in app.button if b.label == value).click().run()
+        else:
+            app.chat_input[0].set_value(value).run()
+    assert not app.exception, [e.value for e in app.exception]
+    assert not app.error, [e.value for e in app.error]
+    return app
+
+
+def test_wikipedia_api_reads_the_api_reply():
+    replies = {
+        "search": {"query": {"search": [{"title": "Model Context Protocol"}]}},
+        "extracts|info": {
+            "query": {
+                "pages": [
+                    {
+                        "title": "Model Context Protocol",
+                        "fullurl": "https://en.wikipedia.org/wiki/Model_Context_Protocol",
+                        "extract": PAGES["Model Context Protocol"],
+                    }
+                ]
+            }
+        },
+    }
+    wikipedia_api._ask = lambda **params: replies[params.get("list") or params.get("prop")]
+    try:
+        assert REAL_SEARCH("mcp") == ["Model Context Protocol"]
+        found = REAL_PAGE("Model Context Protocol")
+        assert found["summary"] == "The Model Context Protocol is an open standard."
+        assert found["url"].endswith("Model_Context_Protocol")
+        wikipedia_api._ask = lambda **params: {"query": {"pages": [{"title": "Nope", "missing": True}]}}
+        assert REAL_PAGE("Nope") is None
+    finally:
+        wikipedia_api._ask = REAL_ASK
+
+
+def test_step06_builds_the_schema_from_type_hints():
+    server = load("06-build-mcp-server.py")
+
+    async def check():
+        async with REAL_CLIENT(server.mcp) as client:
+            tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+            schema = tools["search_articles"].input_schema
+            assert schema["required"] == ["topic"]
+            assert schema["properties"]["max_results"]["default"] == 5
+            found = await client.call_tool("search_articles", {"topic": "mcp", "max_results": 1})
+            assert found.structured_content == {"result": ["Model Context Protocol"]}
+            article = await client.call_tool("get_article_content", {"article_title": "Nope"})
+            assert "No article found" in article.content[0].text
+
+    asyncio.run(check())
+
+
+def test_full_server_has_resources_and_a_prompt():
+    server = load("servers/wikipedia-server-full.py")
+    server.WIKI_DIR = tempfile.mkdtemp()
+
+    async def check():
+        async with REAL_CLIENT(server.mcp) as client:
+            empty = await client.read_resource("wiki://topics")
+            assert "No topics yet" in empty.contents[0].text
+            await client.call_tool("search_articles", {"topic": "protocols", "max_results": 2})
+            topics = await client.read_resource("wiki://topics")
+            assert "- protocols" in topics.contents[0].text
+            articles = await client.read_resource("wiki://protocols")
+            assert "## JSON-RPC" in articles.contents[0].text
+            prompt = await client.get_prompt("generate_wiki_game_prompt", {"topic": "MCP"})
+            assert "search_articles" in prompt.messages[0].content.text
+
+    asyncio.run(check())
+
+
+def test_arxiv_server_saves_and_finds_a_paper():
+    server = load("servers/arxiv-server.py")
+    server.PAPER_DIR = tempfile.mkdtemp()
+
+    async def check():
+        async with REAL_CLIENT(server.mcp) as client:
+            found = await client.call_tool("search_papers", {"topic": "mcp", "max_results": 1})
+            assert found.structured_content == {"result": ["2501.00001v1"]}
+            info = await client.call_tool("extract_info", {"paper_id": "2501.00001v1"})
+            assert "Ada Lovelace" in info.content[0].text
+
+    asyncio.run(check())
+
+
+def test_step04_runs_the_tool_loop():
+    llm.chat = model = ScriptedModel([("search_papers", {"topic": "mcp", "max_results": 1})], "Found one paper.")
+    app = run_page("04-tool-use-arxiv.py", ("click", "Submit"))
+    assert "Calling tool search_papers" in app.warning[0].value
+    assert tool_results(model) == ["2501.00001v1"]
+    assert app.markdown[-1].value == "Found one paper."
+
+
+def test_step05_runs_the_tool_loop():
+    llm.chat = model = ScriptedModel(
+        [("search_articles", {"topic": "mcp", "max_results": 1}), ("get_article_content", {"article_title": "JSON-RPC"})],
+        "MCP is an open standard.",
+    )
+    app = run_page("05-tool-use-wikipedia.py", ("chat", "What is MCP?"))
+    assert [box.label for box in app.expander] == ["🛠️ search_articles", "🛠️ get_article_content"]
+    assert tool_results(model) == ["Model Context Protocol", PAGES["JSON-RPC"]]
+    assert app.markdown[-1].value == "MCP is an open standard."
+
+
+def test_step05_stops_a_loop_that_never_ends():
+    llm.chat = ScriptedModel(*[[("get_article_content", {"article_title": "JSON-RPC"})]] * 6)
+    app = run_page("05-tool-use-wikipedia.py", ("chat", "Loop forever"))
+    assert app.markdown[-1].value == "Stopped after 6 rounds of tool calls."
+
+
+def test_step08_gets_its_tools_from_the_server():
+    server = load("06-build-mcp-server.py")
+    mcp.Client = lambda target, **options: REAL_CLIENT(server.mcp)
+    llm.chat = model = ScriptedModel([("search_articles", {"topic": "mcp", "max_results": 2})], "Two articles.")
+    app = run_page("08-mcp-client-single.py", ("click", "Connect"), ("chat", "Find articles on MCP"))
+    assert {tool["function"]["name"] for tool in model.requests[0]["tools"]} == {"search_articles", "get_article_content"}
+    assert tool_results(model) == ["Model Context Protocol\nJSON-RPC"]
+    assert app.chat_message[-1].markdown[-1].value == "Two articles."
+
+
+def test_step10_routes_each_tool_to_its_server():
+    wikipedia = load("servers/wikipedia-server-full.py")
+    wikipedia.WIKI_DIR = tempfile.mkdtemp()
+    papers = load("servers/arxiv-server.py")
+    papers.PAPER_DIR = tempfile.mkdtemp()
+    files = MCPServer("files")
+
+    @files.tool()
+    def list_directory(path: str) -> str:
+        return "README.md"
+
+    def pick(target):
+        if isinstance(target, str):
+            return wikipedia.mcp
+        return papers.mcp if "servers/arxiv-server.py" in target.args else files
+
+    mcp.Client = lambda target, **options: REAL_CLIENT(pick(target))
+    llm.chat = model = ScriptedModel(
+        [("search_papers", {"topic": "mcp", "max_results": 1}), ("search_articles", {"topic": "mcp", "max_results": 1})],
+        "One paper and one article.",
+    )
+    app = run_page("10-mcp-client-multi.py", ("click", "Connect"), ("chat", "Papers and articles on MCP"))
+    labels = [box.label for box in app.expander]
+    assert labels[:2] == ["🛠️ search_papers on arxiv", "🛠️ search_articles on wikipedia"], labels
+    assert len(model.requests[0]["tools"]) == 5
+    assert tool_results(model) == ["2501.00001v1", "Model Context Protocol"]
+    assert app.chat_message[-1].markdown[-1].value == "One paper and one article."
+
+
+def test_every_python_file_compiles():
+    for path in ROOT.rglob("*.py"):
+        if ".venv" not in path.parts:
+            py_compile.compile(str(path), doraise=True)
+
+
+def test_configs_point_at_real_files():
+    for name in ("server_config.json", ".mcp.json"):
+        for entry in json.loads((ROOT / name).read_text())["mcpServers"].values():
+            if "url" in entry:
+                assert entry["url"].endswith("/mcp")
+                continue
+            local = [a for a in entry["args"] if a.endswith(".py")]
+            assert all((ROOT / a).exists() for a in local), entry
+            packages = [a for a in entry["args"] if a.startswith("@")]
+            assert all("@" in p[1:] for p in packages), f"pin the version of {packages}"
+
+
+def main() -> int:
+    wikipedia_api.search, wikipedia_api.page = fake_search, fake_page
+    arxiv.Client.results = fake_papers
+    real_chat, failed = llm.chat, 0
+    tests = [(name, test) for name, test in globals().items() if name.startswith("test_")]
+    for name, test in tests:
+        folder = tempfile.mkdtemp()
+        shutil.copy(ROOT / "server_config.json", folder)
+        os.chdir(folder)
         try:
-            source = path.read_text()
-            ast.parse(source)
-            check(f"{py_file} syntax valid", True)
-        except SyntaxError as e:
-            check(f"{py_file} syntax valid", False, f"line {e.lineno}: {e.msg}")
-
-
-# ============================================================================
-# Config Validation
-# ============================================================================
-
-def test_server_config():
-    """server_config.json is valid and references existing files."""
-    print("\n\u2699\ufe0f  Server Config")
-
-    config_path = WORKSHOP_DIR / "server_config.json"
-    if not config_path.is_file():
-        check("server_config.json exists", False)
-        return
-
-    try:
-        config = json.loads(config_path.read_text())
-        check("server_config.json is valid JSON", True)
-    except json.JSONDecodeError as e:
-        check("server_config.json is valid JSON", False, str(e))
-        return
-
-    servers = config.get("mcpServers", {})
-    check("config has mcpServers key", bool(servers), "no servers defined")
-
-    for name, server_config in servers.items():
-        cmd = server_config.get("command", "")
-        args = server_config.get("args", [])
-
-        # For uv-based servers, check the Python file exists
-        if cmd == "uv" and "python" in args:
-            py_idx = args.index("python")
-            if py_idx + 1 < len(args):
-                script = args[py_idx + 1]
-                script_path = WORKSHOP_DIR / script
-                check(
-                    f"config '{name}': {script} exists",
-                    script_path.is_file(),
-                    f"referenced file missing: {script}",
-                )
-
-    # Check server names match what's in actual server files
-    wiki_server_path = WORKSHOP_DIR / "servers" / "wikipedia-server-full-stdio.py"
-    if wiki_server_path.is_file():
-        source = wiki_server_path.read_text()
-        if "Wikipedia MCP" in config.get("mcpServers", {}):
-            check(
-                "config 'Wikipedia MCP' name matches server file",
-                '"Wikipedia MCP"' in source or "'Wikipedia MCP'" in source,
-                "server name mismatch between config and server file",
-            )
-
-
-# ============================================================================
-# Functional E2E Tests (real MCP servers, no API key needed)
-# ============================================================================
-
-async def _test_wikipedia_server_e2e():
-    """Start wikipedia-server-stdio via MCP stdio_client, run real operations."""
-    from mcp import ClientSession, StdioServerParameters
-    from mcp.client.stdio import stdio_client
-
-    server_params = StdioServerParameters(
-        command="uv",
-        args=["run", "python", "servers/wikipedia-server-stdio.py"],
-        env=None,
-    )
-
-    async with stdio_client(server_params) as (read, write):
-        async with ClientSession(read, write) as session:
-            await session.initialize()
-
-            # List tools
-            tools_result = await session.list_tools()
-            tool_names = [t.name for t in tools_result.tools]
-            check("wikipedia-server-stdio: initialize + list_tools works", True)
-            check(
-                "wikipedia-server-stdio: has exactly 2 tools",
-                len(tool_names) == 2,
-                f"got {tool_names}",
-            )
-            check(
-                "wikipedia-server-stdio: has search_articles",
-                "search_articles" in tool_names,
-                f"tools: {tool_names}",
-            )
-            check(
-                "wikipedia-server-stdio: has get_article_content",
-                "get_article_content" in tool_names,
-                f"tools: {tool_names}",
-            )
-
-            # Call search_articles
-            search_result = await session.call_tool(
-                "search_articles", {"topic": "Python", "max_results": 2}
-            )
-            has_content = bool(search_result.content)
-            check(
-                "wikipedia-server-stdio: search_articles returns results",
-                has_content,
-                "empty response",
-            )
-
-            # Call get_article_content with a known article title
-            if has_content:
-                try:
-                    article_result = await session.call_tool(
-                        "get_article_content",
-                        {"article_title": "Python (programming language)"},
-                    )
-                    article_text = article_result.content[0].text
-                    check(
-                        "wikipedia-server-stdio: get_article_content returns text",
-                        len(article_text) > 50,
-                        f"got only {len(article_text)} chars",
-                    )
-                except Exception as e:
-                    check("wikipedia-server-stdio: get_article_content", False, str(e))
-
-
-async def _test_arxiv_server_e2e():
-    """Start arxiv-server via MCP stdio_client, run real operations."""
-    from mcp import ClientSession, StdioServerParameters
-    from mcp.client.stdio import stdio_client
-
-    server_params = StdioServerParameters(
-        command="uv",
-        args=["run", "python", "servers/arxiv-server.py"],
-        env=None,
-    )
-
-    async with stdio_client(server_params) as (read, write):
-        async with ClientSession(read, write) as session:
-            await session.initialize()
-
-            tools_result = await session.list_tools()
-            tool_names = [t.name for t in tools_result.tools]
-            check("arxiv-server: initialize + list_tools works", True)
-            check(
-                "arxiv-server: has search_papers",
-                "search_papers" in tool_names,
-                f"tools: {tool_names}",
-            )
-            check(
-                "arxiv-server: has extract_info",
-                "extract_info" in tool_names,
-                f"tools: {tool_names}",
-            )
-
-            # Call search_papers
-            search_result = await session.call_tool(
-                "search_papers", {"topic": "machine learning", "max_results": 1}
-            )
-            has_content = bool(search_result.content)
-            check(
-                "arxiv-server: search_papers returns results",
-                has_content,
-                "empty response",
-            )
-
-
-async def _test_full_wikipedia_server_e2e():
-    """Start wikipedia-server-full-stdio, test tools + resources + prompts."""
-    from mcp import ClientSession, StdioServerParameters
-    from mcp.client.stdio import stdio_client
-
-    server_params = StdioServerParameters(
-        command="uv",
-        args=["run", "python", "servers/wikipedia-server-full-stdio.py"],
-        env=None,
-    )
-
-    async with stdio_client(server_params) as (read, write):
-        async with ClientSession(read, write) as session:
-            await session.initialize()
-
-            # Tools
-            tools_result = await session.list_tools()
-            tool_names = [t.name for t in tools_result.tools]
-            check("full-wikipedia-server: has 2 tools", len(tool_names) == 2, f"got {tool_names}")
-
-            # Resources
-            resources_result = await session.list_resources()
-            resource_uris = [str(r.uri) for r in resources_result.resources]
-            check(
-                "full-wikipedia-server: has wiki://topics resource",
-                any("wiki://topics" in uri for uri in resource_uris),
-                f"resources: {resource_uris}",
-            )
-
-            # Prompts
-            prompts_result = await session.list_prompts()
-            prompt_names = [p.name for p in prompts_result.prompts]
-            check(
-                "full-wikipedia-server: has generate_wiki_game_prompt",
-                "generate_wiki_game_prompt" in prompt_names,
-                f"prompts: {prompt_names}",
-            )
-
-            # Call search_articles
-            search_result = await session.call_tool(
-                "search_articles", {"topic": "Python"}
-            )
-            check(
-                "full-wikipedia-server: search_articles returns results",
-                bool(search_result.content),
-                "empty response",
-            )
-
-            # Read resource
-            topics_content = await session.read_resource("wiki://topics")
-            check(
-                "full-wikipedia-server: read wiki://topics resource",
-                bool(topics_content),
-                "empty resource response",
-            )
-
-
-async def _test_build_server_e2e():
-    """Start 06-build-mcp-server.py via MCP stdio_client, verify tools."""
-    from mcp import ClientSession, StdioServerParameters
-    from mcp.client.stdio import stdio_client
-
-    server_params = StdioServerParameters(
-        command="uv",
-        args=["run", "python", "06-build-mcp-server.py"],
-        env=None,
-    )
-
-    async with stdio_client(server_params) as (read, write):
-        async with ClientSession(read, write) as session:
-            await session.initialize()
-
-            tools_result = await session.list_tools()
-            tool_names = [t.name for t in tools_result.tools]
-            check("06-build-mcp-server: initialize + list_tools works", True)
-            check(
-                "06-build-mcp-server: has search_articles",
-                "search_articles" in tool_names,
-                f"tools: {tool_names}",
-            )
-            check(
-                "06-build-mcp-server: has get_article_content",
-                "get_article_content" in tool_names,
-                f"tools: {tool_names}",
-            )
-
-
-def test_wikipedia_server_e2e():
-    """E2E: wikipedia-server-stdio over MCP protocol."""
-    print("\n\U0001f310 Wikipedia Server E2E")
-    try:
-        asyncio.run(_test_wikipedia_server_e2e())
-    except Exception as e:
-        check("wikipedia-server-stdio E2E", False, str(e))
-
-
-def test_arxiv_server_e2e():
-    """E2E: arxiv-server over MCP protocol."""
-    print("\n\U0001f4da arXiv Server E2E")
-    try:
-        asyncio.run(_test_arxiv_server_e2e())
-    except Exception as e:
-        check("arxiv-server E2E", False, str(e))
-
-
-def test_full_wikipedia_server_e2e():
-    """E2E: wikipedia-server-full-stdio (tools + resources + prompts)."""
-    print("\n\U0001f30d Full Wikipedia Server E2E")
-    try:
-        asyncio.run(_test_full_wikipedia_server_e2e())
-    except Exception as e:
-        check("full-wikipedia-server E2E", False, str(e))
-
-
-def test_build_server_e2e():
-    """E2E: 06-build-mcp-server.py (step 06 guided server)."""
-    print("\n\U0001f527 Build Server (Step 06) E2E")
-    try:
-        asyncio.run(_test_build_server_e2e())
-    except Exception as e:
-        check("06-build-mcp-server E2E", False, str(e))
-
-
-# ============================================================================
-# Step 07 Subprocess Test
-# ============================================================================
-
-def test_mcp_client_basics_runs():
-    """Run 07-mcp-client-basics.py as a subprocess, verify it completes."""
-    print("\n\U0001f527 Step 07 Subprocess Test")
-
-    try:
-        result = subprocess.run(
-            ["uv", "run", "python", "07-mcp-client-basics.py"],
-            cwd=WORKSHOP_DIR,
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
-        stdout = result.stdout
-
-        check(
-            "07-mcp-client-basics.py exits cleanly",
-            result.returncode == 0,
-            f"exit code {result.returncode}, stderr: {result.stderr[-300:]}",
-        )
-        check(
-            "07-mcp-client-basics.py lists tools",
-            "Available tools" in stdout,
-            f"stdout: {stdout[:200]}",
-        )
-        check(
-            "07-mcp-client-basics.py runs a search",
-            "Search results" in stdout or "search_articles" in stdout.lower(),
-            f"stdout: {stdout[:200]}",
-        )
-    except subprocess.TimeoutExpired:
-        check("07-mcp-client-basics.py completes within 60s", False, "timeout")
-    except Exception as e:
-        check("07-mcp-client-basics.py runs", False, str(e))
-
-
-# ============================================================================
-# Direct Tool Function Tests (no LLM key needed)
-# ============================================================================
-
-def test_tool_use_functions_directly():
-    """Import and call tool functions from step files to verify API wrappers."""
-    print("\n\U0001f52c Direct Tool Function Tests")
-
-    # Test Wikipedia search (from 05)
-    try:
-        import wikipedia
-        search_results = wikipedia.search("Python programming", results=2)
-        check(
-            "wikipedia.search() returns results",
-            len(search_results) > 0,
-            "no results",
-        )
-
-        if search_results:
-            try:
-                page = wikipedia.page(search_results[0])
-                check(
-                    "wikipedia.page() returns content",
-                    len(page.content) > 100,
-                    f"content too short: {len(page.content)} chars",
-                )
-            except Exception as e:
-                check("wikipedia.page() works", False, str(e))
-    except Exception as e:
-        check("wikipedia API works", False, str(e))
-
-    # Test arXiv search
-    try:
-        import arxiv
-        client = arxiv.Client()
-        search = arxiv.Search(
-            query="machine learning",
-            max_results=1,
-            sort_by=arxiv.SortCriterion.Relevance,
-        )
-        papers = list(client.results(search))
-        check("arxiv search returns papers", len(papers) > 0, "no papers found")
-        if papers:
-            check(
-                "arxiv paper has title",
-                bool(papers[0].title),
-                "empty title",
-            )
-    except Exception as e:
-        check("arxiv API works", False, str(e))
-
-
-# ============================================================================
-# Main
-# ============================================================================
-
-def main():
-    print("=" * 60)
-    print("\U0001f9ea MCP Fundamentals Workshop — Automated Tests")
-    print("=" * 60)
-
-    # Quick structural tests
-    test_project_structure()
-    test_python_syntax()
-    test_server_config()
-
-    # Direct API tests (no MCP, no LLM)
-    test_tool_use_functions_directly()
-
-    # Functional E2E tests (real MCP protocol, no LLM key needed)
-    test_wikipedia_server_e2e()
-    test_arxiv_server_e2e()
-    test_full_wikipedia_server_e2e()
-    test_build_server_e2e()
-
-    # Step 07 subprocess test
-    test_mcp_client_basics_runs()
-
-    # Summary
-    total = results["passed"] + results["failed"]
-    print(f"\n{'=' * 60}")
-    print(f"Results: {results['passed']}/{total} passed", end="")
-    if results["failed"] > 0:
-        print(f", {results['failed']} failed")
-        print(f"\nFailed tests:")
-        for err in results["errors"]:
-            print(f"  {FAIL} {err}")
-        sys.exit(1)
-    else:
-        print(" \u2705 All tests passed!")
-        sys.exit(0)
+            test()
+            print(f"ok    {name}")
+        except Exception:
+            failed += 1
+            print(f"FAIL  {name}\n{traceback.format_exc()}")
+        finally:
+            os.chdir(ROOT)
+            shutil.rmtree(folder, ignore_errors=True)
+            llm.chat, mcp.Client = real_chat, REAL_CLIENT
+    print(f"{len(tests) - failed} of {len(tests)} passed")
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "wikipedia": {
+      "command": "uv",
+      "args": ["run", "python", "servers/wikipedia-server-full.py"]
+    }
+  }
+}

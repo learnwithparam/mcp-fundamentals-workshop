@@ -1,32 +1,25 @@
 # MCP Fundamentals Workshop
 
-Workshop on the Model Context Protocol.
+Teaching material: eleven steps from tool use by hand to an MCP server in Claude Code.
+A learner must be able to clone it and run it.
 
-**This is teaching material, not a product.** The bar is that a learner can clone it and run it.
-Optimise for a working first command and a clear error when something is missing, not for architecture.
+## Commands
+- `make setup`: make `.env` from `env.example`, then `uv sync`.
+- `make test`: offline tests with a fake model, fake Wikipedia and fake arXiv.
+- `make check`: the offline gate (`scripts/check.py`). It must print `check: 0 problems`.
+- `make verify`: the paid proof on real models (`scripts/verify.py`, steps in `scripts/verify.toml`).
+- `make help`: every step target.
 
-## Running it
-
-```bash
-make help
-make setup
-make install
-make test
-make up
-```
-
-All targets: `help`, `setup`, `install`, `run-server-arxiv`, `run-server-wiki-stdio`, `run-server-wiki-sse`, `run-server-wiki-full-stdio`, `run-server-wiki-full-sse`, `run-server-wiki-full-http`, `run-tool-use-arxiv`, `run-tool-use-wiki`, `run-build-server`, `run-client-basics`, `run-client-single` ....
-
-Python project (`pyproject.toml`). Use the repo's own virtualenv; never install into the system
-interpreter.
+## Layout
+- `01` to `11`: the lessons. Markdown pages are read; Python files are run.
+- `servers/`: the full Wikipedia server, the arXiv server and `wikipedia_api.py`.
+- `llm.py`: the only file that calls a model or names one. Copied from the workshop kit; do not edit.
+- `server_config.json`: the servers for step 10. `.mcp.json`: the server for Claude Code in step 11.
+- `scripts/drive.py`: runs a Streamlit step with no browser, for `verify.toml`.
 
 ## Rules
-
-- **Never break the first-run path.** A learner hitting an error in step one abandons the workshop.
-  If you change setup, run it from a clean clone before calling it done.
-- **Explanations belong in the README and in notebook prose**, not in long code comments. The code is
-  the lesson; it should read as the clearest version of the idea.
-- **No em dashes** in prose, per the house rules in
-  `/Users/param/.claude/skills/lwp-shared/house-rules.md`.
-- **Pin what you can.** A workshop that worked last term and breaks this term because an upstream
-  package moved is the most common failure here.
+- Never break the first-run path. Change setup, then run it from a clean clone.
+- Every model call goes through `llm.chat`. Keep each tool loop visible in the step file.
+- Keep the hand-written tool schemas in steps 04 and 05. They are the lesson.
+- A stdio server must never print to stdout.
+- Plain English at grade 6, no em dashes. Pin versions, including `npx` packages.

@@ -2,7 +2,7 @@
 .git
 .env
 __pycache__
-.ipynb_checkpoints
 papers/
 wiki_articles/
+docs/runs/
 .DS_Store

@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="340" viewBox="0 0 760 340" font-family="Helvetica, Arial, sans-serif" role="img" aria-labelledby="title desc">
+  <title id="title">Before and after MCP</title>
+  <desc id="desc">Left: in steps 04 and 05 each app writes schemas, a name map, a dispatcher and a loop for each data source. Right: in steps 06 to 11 each app holds MCP clients that reach any server over stdio or Streamable HTTP.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect width="760" height="340" rx="12" fill="#ffffff"/>
+  <line x1="380" y1="20" x2="380" y2="320" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="6 6"/>
+
+  <text x="190" y="40" text-anchor="middle" font-size="18" font-weight="bold" fill="#0f172a">Steps 04 and 05: by hand</text>
+  <rect x="30" y="70" width="110" height="200" rx="8" fill="#fee2e2" stroke="#b91c1c"/>
+  <text x="85" y="100" text-anchor="middle" font-size="14" font-weight="bold" fill="#7f1d1d">Your app</text>
+  <text x="85" y="135" text-anchor="middle" font-size="12" fill="#7f1d1d">schemas</text>
+  <text x="85" y="160" text-anchor="middle" font-size="12" fill="#7f1d1d">name map</text>
+  <text x="85" y="185" text-anchor="middle" font-size="12" fill="#7f1d1d">dispatcher</text>
+  <text x="85" y="210" text-anchor="middle" font-size="12" fill="#7f1d1d">tool loop</text>
+  <text x="85" y="250" text-anchor="middle" font-size="12" fill="#7f1d1d">x every source</text>
+  <rect x="230" y="90" width="120" height="50" rx="8" fill="#f1f5f9" stroke="#475569"/>
+  <text x="290" y="120" text-anchor="middle" font-size="14" fill="#0f172a">arXiv API</text>
+  <rect x="230" y="200" width="120" height="50" rx="8" fill="#f1f5f9" stroke="#475569"/>
+  <text x="290" y="230" text-anchor="middle" font-size="14" fill="#0f172a">Wikipedia API</text>
+  <line x1="140" y1="130" x2="228" y2="115" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="140" y1="210" x2="228" y2="225" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="190" y="300" text-anchor="middle" font-size="13" fill="#334155">New source? Write all the glue again.</text>
+
+  <text x="570" y="40" text-anchor="middle" font-size="18" font-weight="bold" fill="#0f172a">Steps 06 to 11: with MCP</text>
+  <rect x="410" y="70" width="120" height="200" rx="8" fill="#dcfce7" stroke="#15803d"/>
+  <text x="470" y="100" text-anchor="middle" font-size="14" font-weight="bold" fill="#14532d">Any host</text>
+  <text x="470" y="135" text-anchor="middle" font-size="12" fill="#14532d">step 08 app</text>
+  <text x="470" y="160" text-anchor="middle" font-size="12" fill="#14532d">step 10 app</text>
+  <text x="470" y="185" text-anchor="middle" font-size="12" fill="#14532d">Claude Code</text>
+  <text x="470" y="225" text-anchor="middle" font-size="12" fill="#14532d">MCP clients</text>
+  <rect x="620" y="75" width="120" height="44" rx="8" fill="#e0f2fe" stroke="#0369a1"/>
+  <text x="680" y="102" text-anchor="middle" font-size="13" fill="#0c4a6e">Wikipedia server</text>
+  <rect x="620" y="148" width="120" height="44" rx="8" fill="#e0f2fe" stroke="#0369a1"/>
+  <text x="680" y="175" text-anchor="middle" font-size="13" fill="#0c4a6e">arXiv server</text>
+  <rect x="620" y="221" width="120" height="44" rx="8" fill="#e0f2fe" stroke="#0369a1"/>
+  <text x="680" y="248" text-anchor="middle" font-size="13" fill="#0c4a6e">Files server</text>
+  <line x1="530" y1="110" x2="618" y2="97" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="530" y1="170" x2="618" y2="170" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="530" y1="230" x2="618" y2="243" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="574" y="92" text-anchor="middle" font-size="11" fill="#334155">HTTP</text>
+  <text x="574" y="162" text-anchor="middle" font-size="11" fill="#334155">stdio</text>
+  <text x="574" y="258" text-anchor="middle" font-size="11" fill="#334155">stdio</text>
+  <text x="570" y="300" text-anchor="middle" font-size="13" fill="#334155">New source? Add one entry to a config.</text>
+</svg>

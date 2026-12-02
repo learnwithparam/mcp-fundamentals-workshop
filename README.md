@@ -1,196 +1,178 @@
-> **Archived.** This workshop moved to [learnwithparam/mcp-workshop](https://github.com/learnwithparam/mcp-workshop).
->
-> This repo stays here for reference and gets no more updates.
-
 # MCP Fundamentals Workshop
 
-![AI Bootcamp Open Graph preview](https://www.learnwithparam.com/ai-bootcamp/opengraph-image)
+## Objective
+By the end, you can build an MCP server in Python and use it from three hosts: your own chat app, a chat app for many servers, and Claude Code. You also feel why MCP exists, because you first wire two tools by hand.
 
-Welcome to the **MCP Fundamentals Workshop** by [learnwithparam.com](https://learnwithparam.com)!
+The **Model Context Protocol (MCP)** is an open set of rules for how an AI app talks to outside tools and data. You build a small DevTools assistant that finds papers on arXiv and looks up terms on Wikipedia.
 
-This hands-on workshop teaches you the **Model Context Protocol (MCP)** — an open protocol that standardizes how AI applications connect to external tools and data sources. You'll go from manual tool integration to building MCP servers and multi-server clients, step by step.
+## Who it is for
+- Backend engineers who have called a REST API and a model API, and are new to MCP.
+- People with about two hours who want to run every step, not only read about it.
+- Teams who want to plug their own service into Claude Code or another AI app.
 
-> Regional pricing is available for eligible learners, with discounts of up to 60% in supported regions. Start here: https://www.learnwithparam.com/ai-bootcamp
+Not for you if:
+- You already ship MCP servers. This workshop starts from zero.
+- You want sign-in, rate limits or a cloud deploy. The servers here run on your laptop.
 
----
+## Before you start
+- [uv](https://docs.astral.sh/uv/getting-started/installation/). It installs Python 3.11 for you.
+- An Anthropic API key, for steps 04, 05, 08 and 10. Steps 06, 07 and 09 need no key.
+- [Node.js](https://nodejs.org/) 20 or newer, for the MCP Inspector in step 06 and the files server in step 10.
+- [Claude Code](https://code.claude.com/docs), signed in, for step 11.
+- A network that reaches `en.wikipedia.org` and `export.arxiv.org`.
+- Docker, only if you want to run step 08 in a container.
 
-## Workshop Storyline
-
-You're building a **DevTools AI Assistant** — an internal tool that helps your engineering team find research papers (arXiv) and look up technical concepts (Wikipedia). You'll start by wiring everything up manually, feel the pain of the M x N problem, then rebuild it with MCP to see everything click.
-
----
-
-## Workshop Structure (10 Steps)
-
-### Module 1: The Problem
-| Step | File | Description |
-|------|------|-------------|
-| 01 | [01-why-mcp.md](01-why-mcp.md) | The M x N integration problem and why MCP exists |
-
-### Module 2: Meet the Protocol
-| Step | File | Description |
-|------|------|-------------|
-| 02 | [02-mcp-architecture.md](02-mcp-architecture.md) | Host, Client, Server roles + Tools, Resources, Prompts |
-| 03 | [03-transport-protocols.md](03-transport-protocols.md) | STDIO vs SSE vs Streamable HTTP — when to use each |
-
-### Module 3: Tool Use Without MCP (The Pain)
-| Step | File | Description |
-|------|------|-------------|
-| 04 | [04-tool-use-arxiv.py](04-tool-use-arxiv.py) | Manual tool integration for arXiv (notice the boilerplate) |
-| 05 | [05-tool-use-wikipedia.py](05-tool-use-wikipedia.py) | Same boilerplate again for Wikipedia (the M x N problem) |
-
-### Module 4: Build Your First MCP Server
-| Step | File | Description |
-|------|------|-------------|
-| 06 | [06-build-mcp-server.py](06-build-mcp-server.py) | Build a server from scratch with @mcp.tool() |
-
-### Module 5: The MCP Client (The Relief)
-| Step | File | Description |
-|------|------|-------------|
-| 07 | [07-mcp-client-basics.py](07-mcp-client-basics.py) | Your first MCP client — CLI, no LLM, STDIO transport |
-| 08 | [08-mcp-client-single.py](08-mcp-client-single.py) | Full chat UI client — Streamlit + LLM + SSE transport |
-
-### Module 6: Beyond Tools
-| Step | File | Description |
-|------|------|-------------|
-| 09 | [09-resources-and-prompts.md](09-resources-and-prompts.md) | Resources (read-only data) and Prompts (pre-built workflows) |
-
-### Module 7: Multi-Server Architecture
-| Step | File | Description |
-|------|------|-------------|
-| 10 | [10-mcp-client-multi.py](10-mcp-client-multi.py) | Connect to multiple servers — add sources via config |
-
-### MCP Servers (Referenced by Steps Above)
-| File | Transport | Features |
-|------|-----------|----------|
-| [servers/arxiv-server.py](servers/arxiv-server.py) | STDIO | Tools only |
-| [servers/wikipedia-server-stdio.py](servers/wikipedia-server-stdio.py) | STDIO | Tools only |
-| [servers/wikipedia-server-sse.py](servers/wikipedia-server-sse.py) | SSE | Tools only |
-| [servers/wikipedia-server-full-stdio.py](servers/wikipedia-server-full-stdio.py) | STDIO | Tools + Resources + Prompts |
-| [servers/wikipedia-server-full-sse.py](servers/wikipedia-server-full-sse.py) | SSE | Tools + Resources + Prompts |
-| [servers/wikipedia-server-full-http.py](servers/wikipedia-server-full-http.py) | Streamable HTTP | Tools + Resources + Prompts |
-
----
-
-## Technology Stack
-
-- **LLM**: [LiteLLM](https://docs.litellm.ai/) (supports Gemini, OpenAI, Anthropic, etc.)
-- **MCP SDK**: [FastMCP](https://github.com/modelcontextprotocol/python-sdk) (Python)
-- **Chat UI**: [Streamlit](https://streamlit.io/)
-- **APIs**: [arXiv](https://arxiv.org/), [Wikipedia](https://www.wikipedia.org/)
-- **Environment**: UV, Docker
-
----
-
-## Getting Started
-
-### Prerequisites
-
-- Python 3.11+
-- [UV](https://github.com/astral-sh/uv) (fast Python package manager)
-- An AI API Key (Gemini recommended for its free tier)
-- [Docker](https://www.docker.com/) (optional, for containerized setup)
-- [Node.js](https://nodejs.org/) (only needed for step 10's filesystem server via npx)
-
-### Setup
+## Run it
+1. Get the code and install the packages.
 
 ```bash
-# 1. Initialize environment and install dependencies
+git clone https://github.com/learnwithparam/mcp-fundamentals-workshop.git
+cd mcp-fundamentals-workshop
 make setup
-
-# 2. Add your API key
-# Edit .env and set GOOGLE_API_KEY (or any LiteLLM-supported provider)
 ```
 
-### Quick Start
+Expect: `Made .env. Paste your ANTHROPIC_API_KEY into it.`, then `Ready.`
+
+2. Open `.env` and paste your key after `ANTHROPIC_API_KEY=`. Then run the tests. They use a fake model, so they cost nothing.
 
 ```bash
-# Run the theory (read in order)
-# Open 01-why-mcp.md, 02-mcp-architecture.md, 03-transport-protocols.md
+make test
+```
 
-# Run the "pain" demos (steps 04-05)
-make run-tool-use-arxiv      # Manual arXiv integration
-make run-tool-use-wiki       # Manual Wikipedia integration
+Expect: `11 of 11 passed`
 
-# Build and test an MCP server (step 06)
-# Read 06-build-mcp-server.py, then test with MCP Inspector:
-npx @modelcontextprotocol/inspector uv run python 06-build-mcp-server.py
+3. Read the three short pages on the idea: [01](01-why-mcp.md), [02](02-mcp-architecture.md) and [03](03-transport-protocols.md). Then wire arXiv to a model by hand.
 
-# Run an MCP client (steps 07-08)
-uv run python 07-mcp-client-basics.py           # CLI client
-make run-server-wiki-sse                         # Start server (terminal 1)
-make run-client-single                           # Start client (terminal 2)
+```bash
+make run-tool-use-arxiv
+```
 
-# Multi-server (step 10)
+Expect: a page opens at `http://localhost:8501`. Press Submit. You see a yellow box that starts `Calling tool search_papers`, then an answer that names papers.
+
+4. Do it again for Wikipedia, and count the glue you copied.
+
+```bash
+make run-tool-use-wiki
+```
+
+Expect: ask "What is the Model Context Protocol?". You see a box for each tool the model called, then an answer.
+
+5. Read `06-build-mcp-server.py`. Then ask the MCP Inspector what your server offers.
+
+```bash
+make run-inspect-server
+```
+
+Expect: JSON with two tools, `search_articles` and `get_article_content`. Each has an `inputSchema` that the server built from the type hints. You wrote that schema by hand in step 05.
+
+6. Connect a client to your server, with no model.
+
+```bash
+make run-client-basics
+```
+
+Expect: `Tools (2):`, then `Titles:` with three Wikipedia titles, then the start of an article.
+
+7. Serve step 06 over Streamable HTTP, and chat with it. Use two terminals.
+
+```bash
+make run-server-wiki-http
+```
+
+Expect: `Uvicorn running on http://127.0.0.1:8000`
+
+```bash
+make run-client-single
+```
+
+Expect: press Connect in the sidebar and see the two tools. Ask a question. Each tool call shows in its own box. Stop the server with Ctrl+C when you are done.
+
+8. Read [09](09-resources-and-prompts.md). Then point the step 07 client at the full server.
+
+```bash
+uv run python 07-mcp-client-basics.py servers/wikipedia-server-full.py
+```
+
+Expect: `Resources (2):` with `wiki://topics` and `wiki://{topic}`, then `Prompts (1):` with `generate_wiki_game_prompt`.
+
+9. Run many servers at once. Start the full server over HTTP in one terminal, and the app in the other.
+
+```bash
+make run-server-wiki-full-http
+```
+
+Expect: `Uvicorn running on http://127.0.0.1:8000`
+
+```bash
 make run-client-multi
 ```
 
----
+Expect: press Connect. The sidebar lists tools on `wikipedia`, `arxiv` and `filesystem`. Ask "Find one arXiv paper and one Wikipedia article on MCP." Each box names the server that ran the tool. The files server can read and write in this folder, so ask it only for what you want done.
 
-## Teaching Guide (For Live Presentations)
-
-### Recommended Flow (90-120 minutes)
-
-1. **The Problem** (10 min): Walk through `01-why-mcp.md`. Ask the audience: "How many of you have written custom API integrations? How many times?"
-
-2. **Architecture** (10 min): `02-mcp-architecture.md` + `03-transport-protocols.md`. Focus on the three roles and three capabilities.
-
-3. **Live Coding: The Pain** (20 min): Open `04-tool-use-arxiv.py`. Run it. Then open `05-tool-use-wikipedia.py`. Point out the copy-pasted boilerplate. Ask: "What happens when we add a 3rd data source?"
-
-4. **Live Coding: Build a Server** (15 min): Walk through `06-build-mcp-server.py` step by step. Show how @mcp.tool() eliminates schemas. Test with MCP Inspector.
-
-5. **Live Coding: The Client** (15 min): Run `07-mcp-client-basics.py`. Show tool discovery. Then run `08-mcp-client-single.py` with the SSE server for the full chat experience.
-
-6. **Resources & Prompts** (10 min): Walk through `09-resources-and-prompts.md`. Show the full server variants.
-
-7. **Multi-Server** (10 min): Show `server_config.json`, then run `10-mcp-client-multi.py`. Add/remove a server entry live.
-
-8. **Wrap-Up** (10 min): Production considerations, the MCP ecosystem, what to build next.
-
----
-
-## How to Use This Workshop (Self-Paced)
-
-1. **Read the theory** (steps 01-03) to understand the concepts
-2. **Run the pain demos** (steps 04-05) to feel the M x N problem
-3. **Build a server** (step 06) — read the code, then test it
-4. **Connect a client** (steps 07-08) to see MCP in action
-5. **Learn Resources & Prompts** (step 09) and explore the full server variants
-6. **Go multi-server** (step 10) to see the full power of MCP
-
----
-
-## Make Commands
+10. Follow [11](11-connect-claude-code.md) to plug the same server into Claude Code. Start with:
 
 ```bash
-# Setup
-make setup              # Initialize .env, install uv, create venv
-make install            # Sync dependencies
-make validate           # Validate Python & JSON syntax
-
-# Servers
-make run-server-arxiv          # arXiv MCP server (STDIO)
-make run-server-wiki-stdio     # Wikipedia MCP server (STDIO)
-make run-server-wiki-sse       # Wikipedia MCP server (SSE, port 8000)
-make run-server-wiki-full-stdio  # Full Wikipedia server (STDIO)
-make run-server-wiki-full-sse    # Full Wikipedia server (SSE)
-make run-server-wiki-full-http   # Full Wikipedia server (Streamable HTTP)
-
-# Demos & Clients
-make run-tool-use-arxiv    # Step 04: Manual arXiv integration
-make run-tool-use-wiki     # Step 05: Manual Wikipedia integration
-make run-client-basics     # Step 07: CLI MCP client
-make run-client-single     # Step 08: Single-server Streamlit client
-make run-client-multi      # Step 10: Multi-server Streamlit client
-
-# Testing & Cleanup
-make test               # Run full test suite
-make clean              # Remove venv, cache, auto-generated data
-make clean-all          # Also remove Docker volumes
+claude mcp list
 ```
 
----
+Expect: `wikipedia: uv run python servers/wikipedia-server-full.py - ⏸ Pending approval (run `claude` to approve)`
 
-## About
+11. Optional: run step 08 and its server in Docker.
 
-Created with care by [learnwithparam.com](https://learnwithparam.com).
+```bash
+make up
+```
+
+Expect: the step 08 app at `http://localhost:8501`. Press Connect, using the address that is already filled in. Stop it with `make down`.
+
+## The picture
+![Before MCP, each app writes schemas, a name map, a dispatcher and a loop for every source. With MCP, any host reaches any server over stdio or HTTP.](docs/images/before-and-after-mcp.svg)
+
+On the left is steps 04 and 05. Your app holds all the glue, once for each source. On the right is steps 06 to 11. Each host holds MCP clients. Each server brings its own tools, so a new source is one entry in a config.
+
+The diagram below is what runs in step 10. The app reads `server_config.json`. It starts two servers as child processes over stdio. It reaches the Wikipedia server over Streamable HTTP. Only the app talks to the model, through `llm.py`.
+
+```mermaid
+flowchart LR
+  User([You]) --> App[Step 10 chat app]
+  Config[server_config.json] --> App
+  App -- "llm.chat with all tools" --> Model[Claude]
+  App -- "Streamable HTTP" --> Wiki[Wikipedia server]
+  App -- "stdio" --> Arxiv[arXiv server]
+  App -- "stdio" --> Files[Files server from npx]
+  Wiki --> WikiAPI[(Wikipedia API)]
+  Arxiv --> ArxivAPI[(arXiv API)]
+  Files --> Folder[(This folder)]
+```
+
+## Lessons
+| Step | Title | File | Run |
+| --- | --- | --- | --- |
+| 01 | Why MCP? | [01-why-mcp.md](01-why-mcp.md) | Read |
+| 02 | How MCP is built | [02-mcp-architecture.md](02-mcp-architecture.md) | Read |
+| 03 | Transports | [03-transport-protocols.md](03-transport-protocols.md) | Read |
+| 04 | Tool use without MCP, the hard way | [04-tool-use-arxiv.py](04-tool-use-arxiv.py) | `make run-tool-use-arxiv` |
+| 05 | Tool use without MCP, again for Wikipedia | [05-tool-use-wikipedia.py](05-tool-use-wikipedia.py) | `make run-tool-use-wiki` |
+| 06 | Build your first MCP server | [06-build-mcp-server.py](06-build-mcp-server.py) | `make run-inspect-server` |
+| 07 | Your first MCP client | [07-mcp-client-basics.py](07-mcp-client-basics.py) | `make run-client-basics` |
+| 08 | A chat app for one server over Streamable HTTP | [08-mcp-client-single.py](08-mcp-client-single.py) | `make run-client-single` |
+| 09 | Beyond tools: resources and prompts | [09-resources-and-prompts.md](09-resources-and-prompts.md) | Read, then run step 07 on the full server |
+| 10 | One chat app, many MCP servers | [10-mcp-client-multi.py](10-mcp-client-multi.py) | `make run-client-multi` |
+| 11 | Connect your server to Claude Code | [11-connect-claude-code.md](11-connect-claude-code.md) | `claude` |
+
+The servers live in `servers/`. `servers/wikipedia-server-full.py` has tools, resources and a prompt. `servers/arxiv-server.py` has the two tools from step 04. `servers/wikipedia_api.py` calls the Wikipedia API over HTTP, and every Wikipedia tool uses it.
+
+## Switch provider
+Every model call goes through `llm.py`. It uses Claude Haiku 5.5 (`anthropic/claude-haiku-5-5`) unless you say otherwise. To use another provider, add two lines to `.env`: the model and that provider's key.
+
+```bash
+LITELLM_MODEL=openai/<model id>
+OPENAI_API_KEY=
+```
+
+`env.example` lists more choices, such as Gemini and OpenRouter. Pick a model that can call tools, since steps 04, 05, 08 and 10 all need it. The MCP servers do not change at all. They never see the model.
+
+## Where to go next
+- Take the free course that goes with this repo: [MCP Fundamentals](https://www.learnwithparam.com/classic/mcp-fundamentals).
+- Read the [MCP spec](https://modelcontextprotocol.io/specification) and the [Python SDK docs](https://py.sdk.modelcontextprotocol.io/).
+- Wrap one service from your own job in a server, add it to `server_config.json`, and use it from step 10 and from Claude Code.
