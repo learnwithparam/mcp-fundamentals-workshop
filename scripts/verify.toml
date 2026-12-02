@@ -1,0 +1,58 @@
+# The paid proof runs each step with no person at the keyboard.
+# A step that needs an HTTP server starts it inside the command and stops it at the end.
+
+[[run]]
+name = "step-04-tool-use-arxiv"
+command = ["python", "scripts/drive.py", "04-tool-use-arxiv.py", "--click", "Submit"]
+stdin = ""
+expect = "Calling tool search_papers"
+timeout = 300
+
+[[run]]
+name = "step-05-tool-use-wikipedia"
+command = ["python", "scripts/drive.py", "05-tool-use-wikipedia.py", "--chat", "Use Wikipedia to tell me in one sentence what the Model Context Protocol is."]
+stdin = ""
+expect = "\\[tool\\] .*(search_articles|get_article_content)"
+timeout = 300
+
+[[run]]
+name = "step-06-inspect-server"
+command = ["npx", "-y", "@modelcontextprotocol/inspector@2.15.0", "--cli", "python", "06-build-mcp-server.py", "--method", "tools/list"]
+stdin = ""
+expect = "\"name\": \"search_articles\".*\"inputSchema\""
+timeout = 300
+
+[[run]]
+name = "step-07-client-basics"
+command = ["python", "07-mcp-client-basics.py"]
+stdin = ""
+expect = "Tools \\(2\\).*Titles: \\['"
+timeout = 120
+
+[[run]]
+name = "step-08-client-single"
+command = ["python", "scripts/drive.py", "08-mcp-client-single.py", "--server", "06-build-mcp-server.py", "--click", "Connect", "--chat", "Search Wikipedia for the Model Context Protocol and answer in one sentence."]
+stdin = ""
+expect = "\\[tool\\] .*search_articles"
+timeout = 300
+
+[[run]]
+name = "step-09-full-server"
+command = ["python", "07-mcp-client-basics.py", "servers/wikipedia-server-full.py"]
+stdin = ""
+expect = "wiki://\\{topic\\}.*Prompts \\(1\\).*Titles: \\['"
+timeout = 120
+
+[[run]]
+name = "step-10-client-multi"
+command = ["python", "scripts/drive.py", "10-mcp-client-multi.py", "--server", "servers/wikipedia-server-full.py", "--click", "Connect", "--chat", "Use the arxiv tool to find one paper about the Model Context Protocol, and the Wikipedia tool to find one article on it. Then list the files in this folder."]
+stdin = ""
+expect = "^(?=.*on arxiv)(?=.*on wikipedia)(?=.*on filesystem)"
+timeout = 600
+
+[[run]]
+name = "step-11-claude-code"
+command = ["sh", "-c", "python servers/wikipedia-server-full.py --http & trap 'kill $!' EXIT; sleep 5; export HOME=$(mktemp -d); claude mcp add --transport http wikipedia-http http://localhost:8000/mcp && claude mcp add arxiv -- python servers/arxiv-server.py && claude mcp list"]
+stdin = ""
+expect = "^(?=.*wikipedia-http: [^\\n]*Connected)(?=.*arxiv: [^\\n]*Connected)"
+timeout = 120

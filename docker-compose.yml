@@ -1,6 +1,8 @@
 services:
-  app:
+  mcp-fundamentals-workshop:
     build: .
+    image: mcp-fundamentals-workshop
+    container_name: mcp-fundamentals-workshop
     ports:
       - "8501:8501"
     volumes:

@@ -1,36 +1,36 @@
 # Why MCP?
 
-## The Scenario
+## The story
 
-You're building a DevTools AI Assistant — an internal tool that helps your engineering team find research papers, look up technical concepts, and stay current with the field. It works great.
+You build a DevTools assistant for your team. It finds research papers on arXiv. It looks up terms on Wikipedia. It works well.
 
-Then product asks: "Can it also search our internal docs?" Sure, you write another integration. "What about Slack messages?" Another one. "JIRA tickets?" Another one. Each integration needs its own:
+Then the asks start. "Can it search our docs too?" You write one more link to one more system. "What about Slack?" One more. "And our tickets?" One more. Each link needs its own:
 
-- Authentication logic
-- API client code
-- Tool schema definitions (so the LLM knows what's available)
-- Response parsing and error handling
-- Execution and routing code
+- sign-in code
+- code that calls the API
+- a tool schema, so the model knows the tool exists
+- code that reads replies and handles errors
+- code that runs the tool and routes the call
 
-You now have 5 integrations, each with ~200 lines of custom glue code. A new teammate wants to build a different AI app — a code review bot. They need the same integrations but have to rewrite everything from scratch because your code is tightly coupled to your assistant.
+Now you have five links, and each one is about 200 lines of glue. A teammate builds a code review bot. It needs the same five links. Your code is tied to your assistant, so they write it all again.
 
 This is the **M x N problem**.
 
 ---
 
-## The M x N Problem
+## The M x N problem
 
-Every AI application (M) needs a custom integration for every data source (N).
+Every AI app (M) needs its own link to every data source (N).
 
 ```mermaid
 graph LR
-    subgraph AI_Apps ["AI Applications (M)"]
+    subgraph AI_Apps ["AI apps (M)"]
         App1[DevTools Assistant]
         App2[Code Review Bot]
         App3[Onboarding Agent]
     end
 
-    subgraph Data_Sources ["Data Sources (N)"]
+    subgraph Data_Sources ["Data sources (N)"]
         DS1[arXiv Papers]
         DS2[Wikipedia]
         DS3[Internal Docs]
@@ -55,83 +55,83 @@ graph LR
     App3 --- DS5
 ```
 
-3 apps x 5 sources = **15 custom integrations** to build and maintain. Add one more app? That's 5 more integrations. Add one more source? That's 3 more.
+Three apps and five sources make **15 links** to build and keep alive. Add one app and you write five more. Add one source and you write three more.
 
-## The MCP Solution
+## What MCP changes
 
-**Model Context Protocol (MCP)** is an open protocol that standardizes how AI applications connect to external tools and data sources. Think of it like USB for AI apps — any device (server) plugs into any computer (client) through the same interface.
+The **Model Context Protocol (MCP)** is an open set of rules. It says how an AI app talks to outside tools and data. Think of USB. Any device plugs into any computer, because both follow the same rules.
+
+With MCP, each source gets one **server**. Each app gets one **client**. Any client can talk to any server.
 
 ```mermaid
 graph LR
-    subgraph AI_Apps ["AI Applications"]
+    subgraph AI_Apps ["AI apps"]
         App1[DevTools Assistant]
         App2[Code Review Bot]
         App3[Onboarding Agent]
     end
 
-    subgraph MCP_Servers ["MCP Servers"]
-        S1[arXiv MCP Server]
-        S2[Wikipedia MCP Server]
-        S3[Internal Docs MCP Server]
-        S4[Slack MCP Server]
-        S5[JIRA MCP Server]
+    MCP((MCP))
+
+    subgraph MCP_Servers ["MCP servers"]
+        S1[arXiv server]
+        S2[Wikipedia server]
+        S3[Docs server]
+        S4[Slack server]
+        S5[JIRA server]
     end
 
-    App1 -- MCP --> S1
-    App1 -- MCP --> S2
-    App1 -- MCP --> S3
-    App1 -- MCP --> S4
-    App1 -- MCP --> S5
-    App2 -- MCP --> S1
-    App2 -- MCP --> S2
-    App2 -- MCP --> S3
-    App2 -- MCP --> S4
-    App2 -- MCP --> S5
-    App3 -- MCP --> S1
-    App3 -- MCP --> S2
-    App3 -- MCP --> S3
-    App3 -- MCP --> S4
-    App3 -- MCP --> S5
+    App1 --> MCP
+    App2 --> MCP
+    App3 --> MCP
+    MCP --> S1
+    MCP --> S2
+    MCP --> S3
+    MCP --> S4
+    MCP --> S5
 ```
 
-Same diagram, but now every connection uses the same protocol. The MCP server for Wikipedia works with *any* MCP client — your assistant, the code review bot, or a tool someone hasn't built yet.
+Now you build 3 clients and 5 servers, so 8 pieces in place of 15. The Wikipedia server works with your assistant, with the review bot, and with apps nobody has built yet.
 
 ---
 
-## Protocols You Already Know
+## Rules you already know
 
-MCP isn't a new idea — it's a proven pattern applied to AI:
+MCP is not a new idea. It is an old pattern used for AI.
 
-| Protocol | Standardizes | Example |
+| Protocol | What it makes the same | Example |
 |----------|-------------|---------|
-| **REST APIs** | How web apps talk to backends | Any frontend can call any REST API |
-| **LSP** | How IDEs talk to language tools | VS Code, Neovim, Emacs all use the same Go language server |
-| **MCP** | How AI apps talk to external systems | Claude Desktop, your custom agent, any MCP client can use the same server |
+| **REST** | How web apps talk to back ends | Any front end can call any REST API |
+| **LSP** | How editors talk to language tools | VS Code and Neovim use the same Go language server |
+| **MCP** | How AI apps talk to outside systems | Claude Code, Claude Desktop and your own agent use the same server |
 
 ---
 
-## Who Builds MCP Servers?
+## Who builds MCP servers?
 
-Anyone! Often the service provider publishes an official MCP server for their platform (e.g., Stripe, GitHub, Slack). The open-source community also builds and shares servers for popular tools. And you can write your own to wrap any internal service or API — which is exactly what we'll do in this workshop.
+Anyone can. Often the company behind a service ships an official server, as GitHub and Stripe do. People also share servers for popular tools. And you can write your own for any service inside your company. That is what you do here.
 
-## MCP vs "Just Calling an API"
+## MCP or a plain API call?
 
-When you call an API directly, you write custom schemas, handle auth, and wire up execution yourself. With MCP, the server advertises its capabilities (tools, resources, prompts) through the protocol, and any MCP client discovers and uses them with zero custom integration code.
+With a plain API call, you write the schema, the sign-in and the wiring yourself. With MCP, the server tells the client what it offers. The client finds the tools and uses them. You write no glue for each new source.
 
-## MCP vs Tool Use
+## MCP or tool use?
 
-Tool use is an LLM capability — the model decides *which* function to call and with what arguments. MCP is the protocol that handles *discovery* (what tools exist?) and *execution* (how to call them and return results). Tool use is the brain deciding to use a screwdriver; MCP is the standardized handle that fits any screwdriver into any hand.
+**Tool use** is something the model can do: it picks a function and its inputs. MCP is the set of rules around it. It covers how the app finds tools and how it calls them.
+
+Tool use is the hand that reaches for a screwdriver. MCP is the handle that fits every screwdriver.
 
 ---
 
-## What We'll Build in This Workshop
+## What you build
 
-We'll build a DevTools AI Assistant step by step:
+You build the DevTools assistant one step at a time:
 
-1. **Steps 04-05**: Build tool integrations the hard way (manual schemas, manual wiring) for arXiv and Wikipedia
-2. **Step 06**: Build an MCP server from scratch — see how little code it takes
-3. **Steps 07-08**: Connect to that server with an MCP client — all the manual work disappears
-4. **Step 09**: Add Resources and Prompts to make the server even more capable
-5. **Step 10**: Connect to multiple servers at once — add a new data source with one config line
+1. **Steps 04 and 05**: wire tools by hand for arXiv and Wikipedia, and feel the glue pile up.
+2. **Step 06**: build an MCP server and see how little code it takes.
+3. **Steps 07 and 08**: connect to that server with a client, first with no model, then with one.
+4. **Step 09**: add resources and prompts to the server.
+5. **Step 10**: connect to many servers at once. A new source is one entry in a config file.
+6. **Step 11**: plug the same server into Claude Code.
 
-By the end, you'll feel the difference between "integrate everything by hand" and "plug in any server instantly."
+By the end, you will feel the gap between "wire it all by hand" and "plug in any server."

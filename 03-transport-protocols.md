@@ -1,168 +1,120 @@
-# Transport Protocols
+# Transports
 
-MCP supports three ways to send messages between clients and servers. Each is suited for different scenarios. Here's how to choose.
+A **transport** is the road the messages take between a client and a server. MCP has two today. This page shows how to choose.
 
 ---
 
-## Quick Decision Guide
+## Quick guide
 
 | Question | Answer | Use |
 |----------|--------|-----|
-| Server on the same machine? | Yes | **STDIO** |
-| Server on a remote machine? | Yes, and it's a simple setup | **SSE** |
-| Going to production? | Yes | **Streamable HTTP** |
+| Does the server run on the same computer as the client? | Yes | **stdio** |
+| Does the server run somewhere else, or serve many clients? | Yes | **Streamable HTTP** |
 
-For this workshop, we'll use STDIO for most examples (simplest) and SSE for the Streamlit UI demos.
-
----
-
-## 1. STDIO (Standard Input/Output)
-
-The client launches the server as a subprocess. They communicate through stdin/stdout — the same way piping works in your terminal.
-
-```
-Client  --stdin-->  Server Process
-Client  <--stdout-- Server Process
-```
-
-**How it works**: The client starts the server with a command (e.g., `uv run python servers/wikipedia-server-stdio.py`), then sends JSON-RPC messages to its stdin and reads responses from its stdout.
-
-**When to use**: Local development, CLI tools, when client and server are on the same machine.
-
-**Advantages**: Zero network config, minimal latency, easy to debug.
-
-**Limitations**: Local only, one client per server process.
-
-**Workshop usage**: Steps 06, 07 (client basics), Step 10 (multi-server).
+In this workshop, steps 06, 07 and 10 use stdio. Steps 08 and 10 use Streamable HTTP. Step 11 shows both inside Claude Code.
 
 ---
 
-## 2. SSE (Server-Sent Events)
+## 1. stdio (standard input and output)
 
-HTTP-based protocol with two endpoints: the client sends messages via POST and receives streaming responses via a persistent GET connection.
+The client starts the server as a child process. They talk through the server's input and output streams. It works like a pipe in your terminal.
 
 ```
-Client  --POST /message-->  Server (HTTP)
-Client  <--GET /sse-------  Server (event stream)
+Client  --stdin-->  Server process
+Client  <--stdout-- Server process
 ```
 
-**How it works**: The server runs as an HTTP service. The client opens an SSE connection for receiving events, and POSTs messages to a separate endpoint.
+**How it works**: the client runs a command, for example `uv run python 06-build-mcp-server.py`. It writes JSON-RPC messages to the server's input and reads replies from its output.
 
-**When to use**: Remote servers, web-based applications, when you need HTTP compatibility.
+**When to use it**: local tools, command line apps, and any time the client and server share one computer.
 
-**Advantages**: Works through HTTP proxies, auto-reconnection, browser-compatible.
+**Good parts**: no network setup, fast, and easy to debug.
 
-**Limitations**: Being superseded by Streamable HTTP. Two separate endpoints can be awkward.
+**Limits**: local only. Each client starts its own copy of the server.
 
-**Workshop usage**: Step 08 (single-server Streamlit client).
+**One rule**: a stdio server must never print to its output stream. Those bytes belong to the protocol. A stray `print()` breaks the connection.
 
 ---
 
-## 3. Streamable HTTP (Recommended for Production)
+## 2. Streamable HTTP
 
-The modern approach. Uses standard HTTP with optional SSE streaming, session management, and support for horizontal scaling.
+The server runs as a web service with one address, such as `http://localhost:8000/mcp`. The client sends each message as an HTTP POST to that address.
 
 ```
 Client  --POST /mcp-->  Server (HTTP)
-Client  <--SSE/JSON---  Server (flexible response)
+Client  <--JSON or stream--  Server
 ```
 
-**How it works**: Single endpoint. Server can respond with plain JSON (for simple responses) or upgrade to SSE (for streaming). Supports session IDs for stateful conversations and event replay for reconnection.
+**How it works**: the server can answer with plain JSON. For a long job, it can keep the reply open and stream events. It can also give the client a session id, so later requests join the same session.
 
-**When to use**: Production deployments, distributed systems, when you need scalability.
+**When to use it**: a server on another machine, a server many people share, or one you run in the cloud.
 
-**Advantages**: Horizontal scaling, connection resumability, load balancer support, flexible response format.
+**Good parts**: works with normal web tools, such as load balancers and sign-in. One address does it all.
 
-**Limitations**: More complex to set up than STDIO.
+**Limits**: you run and secure a web service. That is more work than stdio.
 
-**Workshop usage**: Referenced in the full server variants (`servers/wikipedia-server-full-http.py`).
+### What happened to SSE?
 
----
+Older guides use a transport called **SSE** (server-sent events). It needed two addresses: one stream to get events and one more to post messages.
 
-## Comparison Table
-
-| Aspect | STDIO | SSE | Streamable HTTP |
-|--------|-------|-----|-----------------|
-| **Transport** | stdin/stdout | HTTP GET/POST | HTTP (single endpoint) |
-| **Setup** | Zero config | HTTP server | HTTP server + sessions |
-| **Scalability** | 1:1 process | Limited | Horizontal (multi-node) |
-| **Resumability** | No | No | Yes |
-| **Best for** | Local dev | Simple remote | Production |
-| **Status** | Stable | Being replaced | Recommended |
+Streamable HTTP took its place in the 2025 version of the spec. The SDK still has SSE for old servers. Do not use it for new ones.
 
 ---
 
-## In Code: Changing Transport Is One Line
+## Side by side
 
-One of MCP's design wins is that switching transports doesn't change your server logic. Compare these three server files — the only difference is the last line:
+| | stdio | Streamable HTTP |
+|--------|-------|-----------------|
+| **Road** | stdin and stdout | HTTP, one address |
+| **Setup** | None | A web server |
+| **Who connects** | One client, which starts the server | Many clients, over the network |
+| **Best for** | Local tools | Shared and remote servers |
+
+---
+
+## In code: the transport is one line
+
+Switching the transport does not change your tools. Look at the end of `06-build-mcp-server.py`:
 
 ```python
-# STDIO — servers/wikipedia-server-stdio.py
-mcp.run(transport='stdio')
-
-# SSE — servers/wikipedia-server-sse.py
-mcp.run(transport='sse')          # listens on port 8000
-
-# Streamable HTTP — servers/wikipedia-server-full-http.py
-mcp.run(transport='streamable-http')  # production-ready
+if "--http" in sys.argv:
+    mcp.run("streamable-http")   # serves http://localhost:8000/mcp
+else:
+    mcp.run("stdio")             # a client starts it and talks over stdin and stdout
 ```
 
-Same tools, same resources, same prompts. The protocol handles the rest.
+On the client side it is one line too. The `Client` class takes a command or an address:
+
+```python
+Client(StdioServerParameters(command="python", args=["06-build-mcp-server.py"]))  # stdio
+Client("http://localhost:8000/mcp")                                            # Streamable HTTP
+```
+
+Same tools, same resources, same prompts. Only the road changes.
 
 ---
 
-## Architecture Diagram
+## The picture
 
 ```mermaid
-graph TB
-    subgraph "MCP Client"
-        C[Client Application]
-        CS[ClientSession]
-        CT1[STDIO Transport]
-        CT2[SSE Transport]
-        CT3[Streamable HTTP Transport]
+graph LR
+    subgraph Client side
+        C[Client]
     end
-
-    subgraph "Transport Layer"
-        STDIO[STDIO Protocol<br/>stdin/stdout]
-        SSE[SSE Protocol<br/>HTTP GET/POST]
-        SHTTP[Streamable HTTP<br/>HTTP with Sessions]
+    subgraph Local ["Same computer"]
+        P[Server process]
     end
-
-    subgraph "MCP Server"
-        ST1[STDIO Server]
-        ST2[SSE Server]
-        ST3[Streamable HTTP Server]
-        SS[ServerSession]
-        S[Server Application<br/>Tools/Resources/Prompts]
+    subgraph Remote ["Any computer"]
+        H[Server at /mcp]
     end
-
-    C --> CS
-    CS --> CT1
-    CS --> CT2
-    CS --> CT3
-
-    CT1 <--> STDIO
-    CT2 <--> SSE
-    CT3 <--> SHTTP
-
-    STDIO <--> ST1
-    SSE <--> ST2
-    SHTTP <--> ST3
-
-    ST1 --> SS
-    ST2 --> SS
-    ST3 --> SS
-    SS --> S
-
-    classDef recommended fill:#e1f5fe,stroke:#01579b,stroke-width:3px
-    class SHTTP,ST3,CT3 recommended
+    C -- "stdin and stdout" --> P
+    C -- "HTTP POST" --> H
 ```
 
 ---
 
-## Next Steps
+## Next steps
 
-Now you understand the what (architecture), the how (transport), and the why (M x N problem). Time to write code!
+You now know the why (the M x N problem), the what (roles and the three kinds) and the how (transports). Time to write code.
 
-In steps 04-05, you'll build tool integrations the manual way — defining schemas by hand, mapping functions, handling execution. This is the "pain" that makes MCP's "relief" feel real in steps 06-08.
+In steps 04 and 05 you wire tools by hand: schemas, a map of names, and a loop. That pain makes the relief in steps 06 to 08 feel real.

@@ -46,3 +46,6 @@ Thumbs.db
 # MCP data (auto-generated)
 papers/
 wiki_articles/
+
+# Settings Claude Code writes for one person
+.claude/settings.local.json

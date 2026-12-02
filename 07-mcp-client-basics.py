@@ -1,100 +1,60 @@
 """
-Step 07 — Your First MCP Client: The "Aha" Moment
+Step 07: Your first MCP client.
 
-This is where the relief kicks in. Compare with steps 04-05:
-  - Step 04: ~40 lines of JSON schemas, hand-written
-  - Step 05: ~57 lines of JSON schemas, hand-written AGAIN
-  - Step 07: ZERO lines of schemas — the server provides them
+No model yet.
 
-This is a simple CLI demo (no Streamlit, no LLM). It connects to the
-Wikipedia MCP server from step 06, discovers tools automatically, and
-calls them — all through the protocol.
+The client starts the server from step 06 as a child process and talks to it over stdio.
+It asks what the server offers, then calls two tools. Look at what is gone since step 05:
+no schemas, no map of names to functions, no dispatcher. The server brings all of that.
 
-What disappeared:
-  - No tool schema definitions (the server generates them)
-  - No name-to-function mapping (the server routes calls)
-  - No execute_tool() dispatcher (the protocol handles it)
-  - No response normalization (the protocol formats results)
-
-Usage:
-    uv run python 07-mcp-client-basics.py
+Run: uv run python 07-mcp-client-basics.py
+Point it at another server: uv run python 07-mcp-client-basics.py servers/wikipedia-server-full.py
 """
 
 import asyncio
-import json
-from mcp import ClientSession, StdioServerParameters
-from mcp.client.stdio import stdio_client
+import sys
 
-# =============================================================================
-# Connect to an MCP server via STDIO
-#
-# Compare this with step 05: there you imported wikipedia, wrote functions,
-# defined schemas, built a mapping dict, and wrote a dispatcher.
-# Here you just point at the server and connect.
-# =============================================================================
-server_params = StdioServerParameters(
-    command="uv",  # Executable
-    args=["run", "python", "servers/wikipedia-server-stdio.py"],  # Server command
-    env=None,  # Optional environment variables
-)
+from mcp import Client, StdioServerParameters
+
+server_file = sys.argv[1] if len(sys.argv) > 1 else "06-build-mcp-server.py"
+server = StdioServerParameters(command=sys.executable, args=[server_file])
 
 
-async def run():
-    # Launch the server as a subprocess
-    # read: stream the client reads messages from the server
-    # write: stream the client writes messages to the server
-    async with stdio_client(server_params) as (read, write):
-        async with ClientSession(read, write) as session:
-            # Initialize the connection (1:1 connection with the server)
-            await session.initialize()
-            print("Connected to MCP server!\n")
+async def main() -> None:
+    async with Client(server) as client:
+        print(f"Connected to {server_file}\n")
 
-            # List available tools — the server tells us what it can do
-            tools_result = await session.list_tools()
-            print(f"Available tools ({len(tools_result.tools)}):")
-            for tool in tools_result.tools:
-                print(f"  - {tool.name}: {tool.description}")
-            print()
+        tools = (await client.list_tools()).tools
+        print(f"Tools ({len(tools)}):")
+        for tool in tools:
+            print(f"  {tool.name}: {tool.description}")
 
-            # Call the search_articles tool
-            topic = "Python programming"
-            print(f'Searching Wikipedia for "{topic}"...')
-            search_result = await session.call_tool("search_articles", arguments={
-                "topic": topic,
-                "max_results": 3,
-            })
-            print(f"Search results: {search_result.content}\n")
+        resources = (await client.list_resources()).resources
+        templates = (await client.list_resource_templates()).resource_templates
+        prompts = (await client.list_prompts()).prompts
+        print(f"Resources ({len(resources) + len(templates)}):")
+        for resource in resources:
+            print(f"  {resource.uri}")
+        for template in templates:
+            print(f"  {template.uri_template}")
+        print(f"Prompts ({len(prompts)}):")
+        for prompt in prompts:
+            print(f"  {prompt.name}")
 
-            # Call get_article_content with the first result
-            if search_result.content:
-                content_text = search_result.content[0].text
-                # The server returns a JSON-serialized list of titles
-                try:
-                    titles = json.loads(content_text)
-                except (json.JSONDecodeError, TypeError):
-                    # Fallback: try ast.literal_eval for Python repr format
-                    import ast
-                    try:
-                        titles = ast.literal_eval(content_text)
-                    except (ValueError, SyntaxError):
-                        titles = []
+        topic = "Model Context Protocol"
+        print(f'\nCalling search_articles with topic "{topic}"')
+        found = await client.call_tool("search_articles", {"topic": topic, "max_results": 3})
+        if found.is_error:
+            print(f"The tool failed: {found.content[0].text}")
+            return
+        titles = found.structured_content["result"]
+        print(f"Titles: {titles}")
 
-                if titles:
-                    first_title = titles[0]
-                    print(f'Fetching article: "{first_title}"...')
-                    article_result = await session.call_tool(
-                        "get_article_content",
-                        arguments={"article_title": first_title},
-                    )
-                    # Show first 500 chars of the article
-                    article_text = article_result.content[0].text
-                    preview = article_text[:500] + "..." if len(article_text) > 500 else article_text
-                    print(f"Article preview:\n{preview}")
-                else:
-                    print("Could not parse search results to fetch an article.")
-
-            print("\nDone! MCP client basics complete.")
+        if titles:
+            print(f'\nCalling get_article_content with "{titles[0]}"')
+            article = await client.call_tool("get_article_content", {"article_title": titles[0]})
+            print(article.content[0].text[:500])
 
 
 if __name__ == "__main__":
-    asyncio.run(run())
+    asyncio.run(main())
