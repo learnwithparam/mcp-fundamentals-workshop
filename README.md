@@ -145,6 +145,10 @@ flowchart LR
   Files --> Folder[(This folder)]
 ```
 
+A real run of step 08: the chat app calls a tool on the server.
+
+![A real run of step 08: the chat app calls a tool on the server](docs/images/streamlit-client.png)
+
 ## Lessons
 | Step | Title | File | Run |
 | --- | --- | --- | --- |
