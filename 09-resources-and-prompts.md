@@ -8,7 +8,7 @@ So far you used **tools**, the most common thing a server offers. A server can o
 
 Tools are great for actions: search, fetch, create. But not every need is an action.
 
-- Sometimes the app needs **background** before the model starts. For example: which topics did we search before? You do not want the model to call a tool for that. The app should read it.
+- Sometimes the app needs **background** before the model starts. For example: which topics did we search before? You do not want the model to call a tool for that. The app must read it.
 - Sometimes you want to hand users a **ready-made workflow**. For example: "explain this topic to a beginner." That is a recipe, not a tool.
 
 Resources and prompts fill those two gaps.

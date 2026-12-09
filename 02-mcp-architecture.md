@@ -7,7 +7,7 @@ You know *why* MCP exists. Now see *how* it works. MCP has three roles and three
 ## The three roles
 
 ### Host
-The host is the app your user works in. It could be Claude Code, Claude Desktop, an editor, or the DevTools assistant you build here. A host holds one or more MCP clients.
+The host is the app your user works in. It can be Claude Code, Claude Desktop, an editor, or the DevTools assistant you build here. A host holds one or more MCP clients.
 
 ### Client
 A client lives inside the host. Each client keeps one connection to one server. If your host talks to three servers, it holds three clients. The client speaks the protocol. It connects, asks what the server offers, and passes tool calls along.

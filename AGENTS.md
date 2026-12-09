@@ -11,9 +11,9 @@ A learner must be able to clone it and run it.
 - `make help`: every step target.
 
 ## Layout
-- `01` to `11`: the lessons. Markdown pages are read; Python files are run.
+- `01` to `11`: the lessons. Markdown pages are read. Python files are run.
 - `servers/`: the full Wikipedia server, the arXiv server and `wikipedia_api.py`.
-- `llm.py`: the only file that calls a model or names one. Copied from the workshop kit; do not edit.
+- `llm.py`: the only file that calls a model or names one. Copied from the workshop kit. Do not edit.
 - `server_config.json`: the servers for step 10. `.mcp.json`: the server for Claude Code in step 11.
 - `scripts/drive.py`: runs a Streamlit step with no browser, for `verify.toml`.
 
